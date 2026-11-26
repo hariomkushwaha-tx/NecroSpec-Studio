@@ -1,0 +1,6 @@
+{
+  "name": "NecroSpec Studio",
+  "description": "Visual node-based AI workflow and code synthesis workbench for Kiroween 2026. Stitch Spark, Splice, Flesh, and Reanimate nodes into live runnable web components.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
