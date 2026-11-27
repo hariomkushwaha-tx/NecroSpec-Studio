@@ -38,7 +38,7 @@ export function NodeInspector({
   return (
     <section
       aria-label="Node Inspector"
-      className="border-t border-slate-200 dark:border-white/10 bg-white dark:bg-[#0D0F17] p-4 lg:p-5 overflow-y-auto max-h-[340px]"
+      className="border-t border-slate-200 dark:border-white/10 bg-white dark:bg-[#0D0F17] p-4 lg:p-5 overflow-y-auto lg:max-h-[340px]"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-white/10">
         <div className="flex items-center gap-3 min-w-0">

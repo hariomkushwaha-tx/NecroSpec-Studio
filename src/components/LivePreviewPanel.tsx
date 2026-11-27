@@ -210,7 +210,7 @@ export function LivePreviewPanel({
             </button>
           </div>
 
-          <div className="relative flex-1 min-h-[360px] rounded-xl border border-slate-200 dark:border-white/10 overflow-hidden bg-slate-100 dark:bg-[#090A0F]">
+          <div className="relative flex-1 min-h-[460px] lg:min-h-[360px] rounded-xl border border-slate-200 dark:border-white/10 overflow-hidden bg-slate-100 dark:bg-[#090A0F]">
             {isReanimating && (
               <div className="absolute inset-0 z-10 bg-slate-950/55 backdrop-blur-[1px] flex items-center justify-center">
                 <div className="px-4 py-2 rounded-lg bg-slate-900 border border-emerald-500/40 text-xs font-semibold text-emerald-300 flex items-center gap-2">

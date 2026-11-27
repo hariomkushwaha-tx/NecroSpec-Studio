@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Moon, RotateCcw, Sun, Volume2, VolumeX, Workflow } from 'lucide-react';
+import { Ghost, Moon, RotateCcw, Sun, Undo2, Volume2, VolumeX, Workflow } from 'lucide-react';
 import { FrankenCanvas } from './components/FrankenCanvas';
+import { LabGuidePopover } from './components/LabGuidePopover';
 import { LivePreviewPanel, type PreviewTab } from './components/LivePreviewPanel';
 import { NodeInspector } from './components/NodeInspector';
 import { NodePalette } from './components/NodePalette';
@@ -101,8 +102,29 @@ export default function App() {
   const [previewTab, setPreviewTab] = useState<PreviewTab>('sandbox');
   const [activeSection, setActiveSection] = useState<'canvas' | 'recipes' | 'architecture' | 'specs'>('canvas');
   const [specModalOpen, setSpecModalOpen] = useState<boolean>(false);
+  const [labGuideOpen, setLabGuideOpen] = useState<boolean>(false);
   const [mobilePane, setMobilePane] = useState<'canvas' | 'inspector' | 'preview'>('canvas');
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const [history, setHistory] = useState<Array<{ nodes: CanvasNode[]; edges: NodeEdge[] }>>([]);
+
+  const pushHistory = (currNodes: CanvasNode[], currEdges: NodeEdge[]) => {
+    setHistory((prev) => [
+      ...prev.slice(-14),
+      {
+        nodes: JSON.parse(JSON.stringify(currNodes)) as CanvasNode[],
+        edges: JSON.parse(JSON.stringify(currEdges)) as NodeEdge[],
+      },
+    ]);
+  };
+
+  const handleUndo = () => {
+    if (history.length === 0) return;
+    const previous = history[history.length - 1];
+    setHistory((prev) => prev.slice(0, -1));
+    setNodes(previous.nodes);
+    setEdges(previous.edges);
+    setSelectedNodeId(previous.nodes[0]?.id ?? null);
+  };
 
   const [bundle, setBundle] = useState<SynthesizedBundle>(() =>
     synthesizeWorkflowBuiltin(initial.nodes, initial.edges, 'franken-lab')
@@ -114,14 +136,27 @@ export default function App() {
 
   useEffect(() => {
     fetch('/api/health')
-      .then((res) => res.json())
-      .then((data: { geminiConfigured?: boolean }) => {
-        setGeminiAvailable(Boolean(data.geminiConfigured));
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { geminiConfigured?: boolean } | null) => {
+        setGeminiAvailable(Boolean(data?.geminiConfigured));
       })
       .catch(() => {
         setGeminiAvailable(false);
       });
   }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        e.preventDefault();
+        handleUndo();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   const triggerPulseAndSynthesize = async (
     nextNodes: CanvasNode[],
@@ -151,12 +186,18 @@ export default function App() {
         body: JSON.stringify({ nodes: nextNodes, edges: nextEdges }),
       });
 
-      const payload = (await response.json()) as {
+      const rawText = await response.text();
+      let payload: {
         html?: string;
         reactCode?: string;
         highlights?: string[];
         error?: string;
-      };
+      } = {};
+      try {
+        payload = JSON.parse(rawText);
+      } catch {
+        payload = { error: 'Server returned an unexpected response.' };
+      }
 
       if (!response.ok || !payload.html || !payload.reactCode) {
         setErrorMessage(
@@ -193,6 +234,7 @@ export default function App() {
   };
 
   const handleApplyPreset = (recipeId: Exclude<RecipeId, 'custom'>) => {
+    pushHistory(nodes, edges);
     const cloned = clonePresetNodes(recipeId);
     setNodes(cloned.nodes);
     setEdges(cloned.edges);
@@ -203,8 +245,10 @@ export default function App() {
   };
 
   const handleAddNode = (type: NodeType, customX?: number, customY?: number) => {
+    pushHistory(nodes, edges);
+    const maxX = nodes.reduce((acc, n) => Math.max(acc, n.x), -214);
     const lastNode = nodes[nodes.length - 1];
-    const x = customX ?? (lastNode ? Math.min(820, lastNode.x + 230) : 36);
+    const x = customX ?? (nodes.length > 0 ? maxX + 246 : 32);
     const y = customY ?? (lastNode ? (lastNode.y > 100 ? 68 : 136) : 84);
     const created = createDefaultNode(type, x, y);
 
@@ -223,6 +267,7 @@ export default function App() {
   };
 
   const handleDeleteNode = (id: string) => {
+    pushHistory(nodes, edges);
     const incoming = edges.filter((e) => e.to === id);
     const outgoing = edges.filter((e) => e.from === id);
     const remainingEdges = edges.filter((e) => e.from !== id && e.to !== id);
@@ -276,6 +321,7 @@ export default function App() {
   };
 
   const handleAutoWire = () => {
+    pushHistory(nodes, edges);
     const order: Record<NodeType, number> = {
       spark: 0,
       splice: 1,
@@ -372,7 +418,17 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => handleApplyPreset('crypto-pulse')}
+            onClick={handleUndo}
+            disabled={history.length === 0}
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-white/5 disabled:opacity-40 whitespace-nowrap shrink-0"
+          >
+            <Undo2 className="w-3 h-3" aria-hidden="true" />
+            Undo
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleApplyPreset(activeRecipe === 'custom' ? 'crypto-pulse' : activeRecipe)}
             className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-white/5 whitespace-nowrap shrink-0"
           >
             <RotateCcw className="w-3 h-3" aria-hidden="true" />
@@ -380,7 +436,16 @@ export default function App() {
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setLabGuideOpen((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-white/5 whitespace-nowrap shrink-0"
+          >
+            <Ghost className="w-3.5 h-3.5 text-violet-500" aria-hidden="true" />
+            Lab Guide
+          </button>
+
           <button
             type="button"
             onClick={() => setSoundEnabled((prev) => !prev)}
@@ -478,6 +543,13 @@ export default function App() {
             {pane}
           </button>
         ))}
+        <button
+          type="button"
+          onClick={() => setSpecModalOpen(true)}
+          className="px-3 py-1.5 text-xs font-medium rounded-md text-violet-700 dark:text-violet-300 bg-violet-500/10 whitespace-nowrap"
+        >
+          Specs
+        </button>
       </div>
 
       {/* 3-Column Workbench */}
@@ -505,6 +577,7 @@ export default function App() {
               onDropNewNode={(type, x, y) => handleAddNode(type, x, y)}
               onPortClick={handlePortClick}
               onDeleteEdge={handleDeleteEdge}
+              onAutoWire={handleAutoWire}
             />
           </div>
 
@@ -535,7 +608,19 @@ export default function App() {
         </div>
       </div>
 
-      <SpecModal open={specModalOpen} onClose={() => setSpecModalOpen(false)} />
+      <SpecModal
+        open={specModalOpen}
+        onClose={() => setSpecModalOpen(false)}
+        nodes={nodes}
+        edges={edges}
+      />
+
+      <LabGuidePopover
+        open={labGuideOpen}
+        onClose={() => setLabGuideOpen(false)}
+        onQuickReanimate={() => void triggerPulseAndSynthesize(nodes, edges)}
+        onOpenSpecs={() => setSpecModalOpen(true)}
+      />
     </div>
   );
 }

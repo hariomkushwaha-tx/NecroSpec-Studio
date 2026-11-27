@@ -153,7 +153,7 @@ export function buildArchitectureSummary(
 interface ExtractedSpec {
   title: string;
   goal: string;
-  recipeId: RecipeId;
+  recipeId: RecipeId | 'timer-pad' | 'note-pad';
   dataFlow: DataFlowMode;
   stateVars: StateVarDefinition[];
   interactiveRule: string;
@@ -180,7 +180,7 @@ function extractSpec(nodes: CanvasNode[]): ExtractedSpec {
   const rawRecipe = spark?.data.recipeId ?? 'custom';
 
   // Detect recipe automatically if custom goal closely matches one or keep custom
-  let recipeId: RecipeId = rawRecipe;
+  let recipeId: RecipeId | 'timer-pad' | 'note-pad' = rawRecipe;
   if (rawRecipe === 'custom') {
     const lower = `${title} ${goal}`.toLowerCase();
     if (lower.includes('crypto') || lower.includes('ticker') || lower.includes('price')) {
@@ -191,6 +191,10 @@ function extractSpec(nodes: CanvasNode[]): ExtractedSpec {
       recipeId = 'neural-calc';
     } else if (lower.includes('tesla') || lower.includes('synth') || lower.includes('sequencer') || lower.includes('beat') || lower.includes('audio')) {
       recipeId = 'tesla-sequencer';
+    } else if (lower.includes('timer') || lower.includes('pomodoro') || lower.includes('countdown') || lower.includes('clock')) {
+      recipeId = 'timer-pad';
+    } else if (lower.includes('note') || lower.includes('markdown') || lower.includes('journal') || lower.includes('writer')) {
+      recipeId = 'note-pad';
     }
   }
 
@@ -1420,6 +1424,177 @@ export function ${componentName}() {
   };
 }
 
+function synthesizeTimerPad(spec: ExtractedSpec, themeMode: ThemeMode): { html: string; reactCode: string } {
+  const palette = ACCENT_PALETTES[spec.accent];
+  const surface = buildThemeSurfaceClasses(themeMode, spec.showGridBackdrop);
+  const componentName = toPascalCase(spec.title);
+
+  const innerBody = `
+    <header class="flex items-start justify-between gap-4 pb-4 border-b ${surface.isDark ? 'border-white/10' : 'border-slate-200'}">
+      <div>
+        <h1 class="text-xl font-bold tracking-tight">${escapeHtml(spec.title)}</h1>
+        <p class="text-xs ${surface.mutedText} mt-1">${escapeHtml(spec.goal)}</p>
+      </div>
+      <div class="inline-flex gap-1 p-1 rounded-lg ${surface.subtleSurface}">
+        <button type="button" data-mins="25" class="preset-min px-2.5 py-1 text-xs font-medium rounded ${palette.btnClass}">25m</button>
+        <button type="button" data-mins="10" class="preset-min px-2.5 py-1 text-xs font-medium rounded ${surface.mutedText}">10m</button>
+        <button type="button" data-mins="5" class="preset-min px-2.5 py-1 text-xs font-medium rounded ${surface.mutedText}">5m</button>
+      </div>
+    </header>
+    <div class="mt-6 flex flex-col items-center justify-center py-6 rounded-xl ${surface.subtleSurface}">
+      <div id="clock-display" class="text-5xl font-bold mono tabular-nums tracking-tight ${palette.textAccentClass}">25:00</div>
+      <div class="mt-5 flex items-center gap-3">
+        <button id="start-pause" type="button" class="px-5 py-2 text-xs font-semibold rounded-lg ${palette.btnClass}">Start Timer</button>
+        <button id="reset-timer" type="button" class="px-4 py-2 text-xs font-medium rounded-lg border ${surface.isDark ? 'border-white/15 hover:bg-white/5' : 'border-slate-300 hover:bg-slate-100'}">Reset</button>
+      </div>
+    </div>
+  `;
+
+  const inlineScript = `
+    let totalSec = 25 * 60;
+    let remaining = totalSec;
+    let running = false;
+    let intervalId = null;
+
+    const display = document.getElementById('clock-display');
+    const startBtn = document.getElementById('start-pause');
+
+    function render() {
+      const m = String(Math.floor(remaining / 60)).padStart(2, '0');
+      const s = String(remaining % 60).padStart(2, '0');
+      display.textContent = m + ':' + s;
+      startBtn.textContent = running ? 'Pause' : 'Start Timer';
+    }
+
+    startBtn.onclick = () => {
+      running = !running;
+      if (running) {
+        intervalId = setInterval(() => {
+          if (remaining > 0) { remaining -= 1; render(); }
+          else { running = false; clearInterval(intervalId); render(); }
+        }, 1000);
+      } else {
+        clearInterval(intervalId);
+      }
+      render();
+    };
+
+    document.getElementById('reset-timer').onclick = () => {
+      running = false;
+      clearInterval(intervalId);
+      remaining = totalSec;
+      render();
+    };
+
+    document.querySelectorAll('.preset-min').forEach((btn) => {
+      btn.onclick = () => {
+        running = false;
+        clearInterval(intervalId);
+        totalSec = Number(btn.getAttribute('data-mins')) * 60;
+        remaining = totalSec;
+        render();
+      };
+    });
+
+    render();
+  `;
+
+  const reactCode = `import { useEffect, useState } from 'react';
+
+export function ${componentName}() {
+  const [seconds, setSeconds] = useState(25 * 60);
+  const [running, setRunning] = useState(false);
+
+  useEffect(() => {
+    if (!running) return;
+    const id = setInterval(() => setSeconds((s) => (s > 0 ? s - 1 : 0)), 1000);
+    return () => clearInterval(id);
+  }, [running]);
+
+  const mm = String(Math.floor(seconds / 60)).padStart(2, '0');
+  const ss = String(seconds % 60).padStart(2, '0');
+
+  return (
+    <section className="max-w-xl mx-auto rounded-xl border border-white/10 bg-[#11141E] p-6 text-slate-100 text-center">
+      <h2 className="text-xl font-bold">${spec.title}</h2>
+      <div className="my-6 text-5xl font-bold font-mono tabular-nums ${palette.textAccentClass}">{mm}:{ss}</div>
+      <div className="flex justify-center gap-3">
+        <button onClick={() => setRunning((r) => !r)} className="px-5 py-2 text-xs font-semibold rounded-lg ${palette.btnClass}">
+          {running ? 'Pause' : 'Start Timer'}
+        </button>
+        <button onClick={() => { setRunning(false); setSeconds(25 * 60); }} className="px-4 py-2 text-xs rounded-lg border border-white/15">
+          Reset
+        </button>
+      </div>
+    </section>
+  );
+}
+`;
+
+  return {
+    html: buildHtmlShell(spec, themeMode, innerBody, inlineScript),
+    reactCode,
+  };
+}
+
+function synthesizeNotePad(spec: ExtractedSpec, themeMode: ThemeMode): { html: string; reactCode: string } {
+  const palette = ACCENT_PALETTES[spec.accent];
+  const surface = buildThemeSurfaceClasses(themeMode, spec.showGridBackdrop);
+  const componentName = toPascalCase(spec.title);
+
+  const innerBody = `
+    <header class="flex items-center justify-between gap-4 pb-4 border-b ${surface.isDark ? 'border-white/10' : 'border-slate-200'}">
+      <div>
+        <h1 class="text-xl font-bold tracking-tight">${escapeHtml(spec.title)}</h1>
+        <p class="text-xs ${surface.mutedText} mt-1">${escapeHtml(spec.goal)}</p>
+      </div>
+      <span id="word-stats" class="text-xs font-semibold mono tabular-nums ${palette.textAccentClass}">0 words · 0 chars</span>
+    </header>
+    <textarea id="note-editor" rows="8" placeholder="Start writing your lab notes..." class="mt-4 w-full rounded-lg p-3.5 text-sm border ${surface.isDark ? 'bg-[#090A0F] border-white/15 text-slate-100' : 'bg-slate-50 border-slate-300 text-slate-900'} focus:outline-none"></textarea>
+    <div class="mt-3 flex justify-end gap-2">
+      <button id="clear-note" type="button" class="px-3 py-1.5 text-xs font-medium rounded-lg border ${surface.isDark ? 'border-white/15' : 'border-slate-300'}">Clear</button>
+      <button id="copy-note" type="button" class="px-4 py-1.5 text-xs font-semibold rounded-lg ${palette.btnClass}">Copy Text</button>
+    </div>
+  `;
+
+  const inlineScript = `
+    const editor = document.getElementById('note-editor');
+    const stats = document.getElementById('word-stats');
+    function updateStats() {
+      const text = editor.value.trim();
+      const words = text ? text.split(/\\s+/).length : 0;
+      stats.textContent = words + ' words · ' + editor.value.length + ' chars';
+    }
+    editor.addEventListener('input', updateStats);
+    document.getElementById('clear-note').onclick = () => { editor.value = ''; updateStats(); };
+    document.getElementById('copy-note').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(editor.value); };
+    updateStats();
+  `;
+
+  const reactCode = `import { useState } from 'react';
+
+export function ${componentName}() {
+  const [text, setText] = useState('');
+  const words = text.trim() ? text.trim().split(/\\s+/).length : 0;
+
+  return (
+    <section className="max-w-2xl mx-auto rounded-xl border border-white/10 bg-[#11141E] p-6 text-slate-100">
+      <div className="flex items-center justify-between pb-3 border-b border-white/10">
+        <h2 className="text-xl font-bold">${spec.title}</h2>
+        <span className="text-xs font-mono tabular-nums ${palette.textAccentClass}">{words} words · {text.length} chars</span>
+      </div>
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={8} className="mt-4 w-full rounded-lg bg-[#090A0F] border border-white/15 p-3 text-sm" />
+    </section>
+  );
+}
+`;
+
+  return {
+    html: buildHtmlShell(spec, themeMode, innerBody, inlineScript),
+    reactCode,
+  };
+}
+
 export function synthesizeWorkflowBuiltin(
   nodes: CanvasNode[],
   edges: NodeEdge[],
@@ -1437,6 +1612,10 @@ export function synthesizeWorkflowBuiltin(
     artifacts = synthesizeNeuralCalc(spec, themeMode);
   } else if (spec.recipeId === 'tesla-sequencer') {
     artifacts = synthesizeTeslaSequencer(spec, themeMode);
+  } else if (spec.recipeId === 'timer-pad') {
+    artifacts = synthesizeTimerPad(spec, themeMode);
+  } else if (spec.recipeId === 'note-pad') {
+    artifacts = synthesizeNotePad(spec, themeMode);
   } else {
     artifacts = synthesizeCustomWorkbench(spec, themeMode);
   }

@@ -1,5 +1,5 @@
 import { useRef, useState, type DragEvent, type PointerEvent } from 'react';
-import { Cpu, Layers, Link2, PackageCheck, Sparkles, X } from 'lucide-react';
+import { Cpu, Ghost, Layers, Link2, PackageCheck, Sparkles, Workflow, X } from 'lucide-react';
 import type { CanvasNode, NodeEdge, NodeType, ThemeMode } from '../types/necrospec';
 
 interface FrankenCanvasProps {
@@ -15,6 +15,7 @@ interface FrankenCanvasProps {
   onDropNewNode: (type: NodeType, x: number, y: number) => void;
   onPortClick: (nodeId: string, port: 'in' | 'out') => void;
   onDeleteEdge: (edgeId: string) => void;
+  onAutoWire: () => void;
 }
 
 const NODE_WIDTH = 204;
@@ -86,6 +87,7 @@ export function FrankenCanvas({
   onDropNewNode,
   onPortClick,
   onDeleteEdge,
+  onAutoWire,
 }: FrankenCanvasProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const [dragState, setDragState] = useState<{
@@ -141,10 +143,18 @@ export function FrankenCanvas({
   };
 
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  const stageMinWidth = Math.max(
+    990,
+    ...nodes.map((n) => n.x + NODE_WIDTH + 48)
+  );
+  const stageMinHeight = Math.max(
+    310,
+    ...nodes.map((n) => n.y + NODE_HEIGHT + 40)
+  );
 
   return (
     <div
-      className={`relative flex-1 min-h-[300px] overflow-auto ${
+      className={`relative flex-1 min-h-[320px] overflow-auto ${
         themeMode === 'franken-lab' ? 'bg-franken-grid' : 'bg-blueprint-grid'
       } ${isDragOver ? 'ring-2 ring-inset ring-emerald-500/60' : ''}`}
       onDragOver={handleDragOver}
@@ -156,7 +166,8 @@ export function FrankenCanvas({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        className="relative min-w-[990px] min-h-[310px] w-full h-full select-none"
+        style={{ minWidth: `${stageMinWidth}px`, minHeight: `${stageMinHeight}px` }}
+        className="relative w-full h-full select-none"
       >
         {/* SVG Nerve Connectors */}
         <svg
@@ -229,12 +240,31 @@ export function FrankenCanvas({
         {/* Empty State */}
         {nodes.length === 0 && (
           <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
+            <Ghost className="w-8 h-8 text-emerald-500/80 mb-2" aria-hidden="true" />
             <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-              Canvas is clear
+              No organs on the operating table yet
             </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Click or drag a node from the Node Palette to start wiring a workflow.
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-sm">
+              Click or drag a Spark, Splice, Flesh, or Reanimate node from the left palette to start stitching.
             </p>
+          </div>
+        )}
+
+        {/* Disconnected Spine Helper */}
+        {nodes.length > 1 && edges.length === 0 && (
+          <div className="absolute top-3 left-3 z-20 flex items-center gap-3 px-3.5 py-2 rounded-lg border border-amber-500/40 bg-white/95 dark:bg-[#141826]/95 text-xs shadow-sm">
+            <Ghost className="w-4 h-4 text-amber-500 shrink-0" aria-hidden="true" />
+            <span className="text-slate-700 dark:text-slate-200">
+              These nodes have no nerves connected yet.
+            </span>
+            <button
+              type="button"
+              onClick={onAutoWire}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold whitespace-nowrap"
+            >
+              <Workflow className="w-3 h-3" aria-hidden="true" />
+              Auto-Wire
+            </button>
           </div>
         )}
 
@@ -262,7 +292,7 @@ export function FrankenCanvas({
                 width: `${NODE_WIDTH}px`,
                 height: `${NODE_HEIGHT}px`,
               }}
-              className={`absolute top-0 left-0 rounded-xl border p-3.5 flex flex-col justify-between transition-shadow cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+              className={`absolute top-0 left-0 touch-none rounded-xl border p-3.5 flex flex-col justify-between transition-shadow cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                 isSelected
                   ? `bg-white dark:bg-[#141826] ${meta.glowClass}`
                   : 'bg-white/95 dark:bg-[#11131C]/95 border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/25'
