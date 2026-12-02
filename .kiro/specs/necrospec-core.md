@@ -21,18 +21,19 @@ The Franken-Node canvas supports four primary node archetypes wired left-to-righ
    - Merges upstream Spark, Splice, and Flesh nodes into executable standalone HTML/Tailwind and modular React 19 + TypeScript code.
 
 ## 3. Canvas & Nerve Connector Engine
-- **Direct Manipulation**: Nodes support pointer-based drag repositioning on the canvas, click-to-select inspection, click-or-drop creation from `NodePalette`, one-click **Auto-Wire** alignment, and smooth deletion with automatic edge reconnection.
-- **SVG Nerve Connectors**: Cubic Bezier SVG paths link sequential workflow nodes from output port to input port.
-- **Reanimation Pulse & Audio Arc**: Triggering **Stitch & Reanimate** dispatches an animated electrical surge along every active edge (plus optional synthesized Web Audio spark feedback) before updating the live sandbox and generated code artifacts.
+- **Direct Manipulation**: Nodes support pointer-based drag repositioning on the canvas, click-to-select inspection, keyboard `Delete`/`Backspace` removal, click-or-drop creation from `NodePalette`, one-click **Auto-Wire** alignment, **Mutate** skin cycling, **Undo** history, and URL hash **Share** links (`#spec=...`).
+- **SVG Nerve Connectors**: Cubic Bezier SVG paths link sequential workflow nodes from output port to input port with live `in · out` port telemetry.
+- **Reanimation Pulse & Audio Arc**: Triggering **Stitch & Reanimate** dispatches an animated electrical surge and traveling particle along every active edge (plus optional synthesized Web Audio spark feedback) before updating the live sandbox and generated code artifacts.
 
 ## 4. Synthesis Engine (Dual-Mode)
-- **Built-in Deterministic Engine**: Instant, zero-dependency synthesis that inspects every connected node's parameters (intent keywords, state variables, data mode, layout, palette, and target format) to generate bespoke, interactive HTML + React TypeScript bundles. Works reliably offline and without external API keys.
+- **Built-in Deterministic Engine**: Instant, zero-dependency compiler that topologically traverses the DAG and fuses **all** connected Spark, Splice, Flesh, and Reanimate nodes (supporting multi-Spark Chimera fusions, merged state variables, `localStorage` persistence, and simulated streams) to generate bespoke interactive HTML + React TypeScript bundles.
 - **Optional Server-Side Gemini Engine**: When `GEMINI_API_KEY` is configured in the server environment, `POST /api/reanimate` invokes `@google/genai` (`gemini-4-hydrogen`) to synthesize custom interactive components from the serialized node graph.
 
 ## 5. Live Reanimation & Export Panel
-- **Live Sandbox Tab**: Renders the stitched interactive application inside a sandboxed `<iframe sandbox="allow-scripts">` for immediate interaction.
-- **Generated Code Tab**: Displays syntax-highlighted source with format toggle (HTML vs React TSX), one-click **Copy Code**, **Download HTML**, and **Download Project (.zip)** via `jszip`.
+- **Live Sandbox Tab**: Renders the stitched interactive application inside a sandboxed `<iframe>` with **Desktop / Mobile (375px)** responsive viewport toggles and a **Fullscreen Expand** modal.
+- **Generated Code Tab**: Displays syntax-highlighted source with format toggle (HTML vs React TSX), one-click **Copy Code**, **Download HTML**, and **Download Project (.zip)** producing a complete runnable Vite + React 19 + TypeScript + `.kiro/` specification bundle.
 - **Architecture Graph Tab**: Renders a structured node-fusion summary tracing Spark -> Splice -> Flesh -> Reanimate bindings and state dependencies.
+- **Kiro Spec & Hook Inspector**: Displays `.kiro/` specs, steering docs, hooks, live generated component spec markdown, and runs a 6-point DAG validation check.
 
 ## 6. Dual Theme Switcher
 - **Franken-Lab Mode (Default)**: Deep obsidian canvas (`#090A0F`), structural charcoal surfaces (`#11131C`), bio-electric emerald (`#10B981`) and spectral violet (`#8B5CF6`) accents, subtle lab grid, and energized node borders.

@@ -8,8 +8,12 @@ import {
   Download,
   FileArchive,
   GitBranch,
+  Maximize2,
+  Monitor,
   Play,
   RotateCw,
+  Smartphone,
+  X,
   Zap,
 } from 'lucide-react';
 import type { CanvasNode, NodeEdge, SynthesizedBundle } from '../types/necrospec';
@@ -83,6 +87,8 @@ export function LivePreviewPanel({
   const [copied, setCopied] = useState(false);
   const [sandboxKey, setSandboxKey] = useState(0);
   const [zipBusy, setZipBusy] = useState(false);
+  const [viewportMode, setViewportMode] = useState<'desktop' | 'mobile'>('desktop');
+  const [fullscreenOpen, setFullscreenOpen] = useState(false);
 
   const displayedCode = codeFormat === 'html' ? bundle.html : bundle.reactCode;
   const codeLines = displayedCode.split('\n');
@@ -195,22 +201,71 @@ export function LivePreviewPanel({
       {/* TAB 1: LIVE SANDBOX */}
       {activeTab === 'sandbox' && (
         <div className="flex-1 flex flex-col p-4 gap-3 min-h-0">
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <span className="truncate">
-              {bundle.recipeTitle} · {bundle.engine === 'gemini' ? 'Gemini AI' : 'Built-in Engine'} ·{' '}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <span className="truncate max-w-[210px] sm:max-w-[260px]">
+              {bundle.recipeTitle} · {bundle.engine === 'gemini' ? 'Gemini AI' : 'Built-in'} ·{' '}
               <span className="font-mono tabular-nums">{bundle.generatedAt}</span>
             </span>
-            <button
-              type="button"
-              onClick={() => setSandboxKey((k) => k + 1)}
-              className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0"
-            >
-              <RotateCw className="w-3 h-3" aria-hidden="true" />
-              Reload Frame
-            </button>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <div
+                role="group"
+                aria-label="Sandbox Viewport Size"
+                className="inline-flex items-center gap-0.5 p-0.5 rounded-md bg-slate-100 dark:bg-[#141724]"
+              >
+                <button
+                  type="button"
+                  onClick={() => setViewportMode('desktop')}
+                  aria-label="Desktop preview width"
+                  title="Desktop preview"
+                  className={`p-1 rounded transition-colors ${
+                    viewportMode === 'desktop'
+                      ? 'bg-white dark:bg-[#1E2336] text-slate-900 dark:text-slate-50 shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  <Monitor className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewportMode('mobile')}
+                  aria-label="Mobile 375px preview width"
+                  title="Mobile (375px) preview"
+                  className={`p-1 rounded transition-colors ${
+                    viewportMode === 'mobile'
+                      ? 'bg-white dark:bg-[#1E2336] text-slate-900 dark:text-slate-50 shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSandboxKey((k) => k + 1)}
+                aria-label="Reload sandbox iframe"
+                title="Reload Frame"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 whitespace-nowrap shrink-0"
+              >
+                <RotateCw className="w-3 h-3" aria-hidden="true" />
+                <span className="hidden sm:inline">Reload</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setFullscreenOpen(true)}
+                aria-label="Open fullscreen sandbox"
+                title="Expand Fullscreen"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 whitespace-nowrap shrink-0"
+              >
+                <Maximize2 className="w-3 h-3" aria-hidden="true" />
+                <span className="hidden sm:inline">Expand</span>
+              </button>
+            </div>
           </div>
 
-          <div className="relative flex-1 min-h-[460px] lg:min-h-[360px] rounded-xl border border-slate-200 dark:border-white/10 overflow-hidden bg-slate-100 dark:bg-[#090A0F]">
+          <div className="relative flex-1 min-h-[460px] lg:min-h-[360px] rounded-xl border border-slate-200 dark:border-white/10 overflow-hidden bg-slate-100 dark:bg-[#090A0F] flex justify-center">
             {isReanimating && (
               <div className="absolute inset-0 z-10 bg-slate-950/55 backdrop-blur-[1px] flex items-center justify-center">
                 <div className="px-4 py-2 rounded-lg bg-slate-900 border border-emerald-500/40 text-xs font-semibold text-emerald-300 flex items-center gap-2">
@@ -219,13 +274,21 @@ export function LivePreviewPanel({
                 </div>
               </div>
             )}
-            <iframe
-              key={sandboxKey}
-              title="NecroSpec Live Sandbox"
-              srcDoc={bundle.html}
-              sandbox="allow-scripts"
-              className="w-full h-full border-0"
-            />
+            <div
+              className={`h-full transition-all duration-200 ${
+                viewportMode === 'mobile'
+                  ? 'w-[375px] max-w-full border-x border-slate-300 dark:border-white/15 shadow-lg'
+                  : 'w-full'
+              }`}
+            >
+              <iframe
+                key={`${sandboxKey}-${viewportMode}`}
+                title="NecroSpec Live Sandbox"
+                srcDoc={bundle.html}
+                sandbox="allow-scripts"
+                className="w-full h-full border-0"
+              />
+            </div>
           </div>
         </div>
       )}
@@ -375,6 +438,39 @@ export function LivePreviewPanel({
                 </li>
               ))}
             </ul>
+          </div>
+        </div>
+      )}
+      {fullscreenOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Fullscreen Live Sandbox"
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs p-4 sm:p-6 flex flex-col gap-3"
+        >
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-white/15 bg-[#0D0F17] px-4 py-2.5 text-slate-100">
+            <div className="min-w-0">
+              <div className="text-sm font-bold font-display truncate">{bundle.recipeTitle}</div>
+              <div className="text-[11px] text-slate-400">
+                Live Fullscreen Runtime · {bundle.engine === 'gemini' ? 'Gemini AI' : 'Built-in Engine'}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setFullscreenOpen(false)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-white/10 hover:bg-white/20 text-white whitespace-nowrap shrink-0"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+              Exit Fullscreen
+            </button>
+          </div>
+          <div className="flex-1 rounded-xl border border-white/15 overflow-hidden bg-[#090A0F]">
+            <iframe
+              title="NecroSpec Fullscreen Sandbox"
+              srcDoc={bundle.html}
+              sandbox="allow-scripts"
+              className="w-full h-full border-0"
+            />
           </div>
         </div>
       )}

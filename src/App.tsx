@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Ghost, Moon, RotateCcw, Sun, Undo2, Volume2, VolumeX, Workflow } from 'lucide-react';
+import { Check, Dices, Ghost, Moon, RotateCcw, Share2, Sun, Undo2, Volume2, VolumeX, Workflow } from 'lucide-react';
 import { FrankenCanvas } from './components/FrankenCanvas';
 import { LabGuidePopover } from './components/LabGuidePopover';
 import { LivePreviewPanel, type PreviewTab } from './components/LivePreviewPanel';
@@ -9,9 +9,13 @@ import { SpecModal } from './components/SpecModal';
 import { TopBar } from './components/TopBar';
 import { clonePresetNodes, PRESET_RECIPES } from './engine/presets';
 import { buildArchitectureSummary, synthesizeWorkflowBuiltin } from './engine/synthesizer';
+import { decodeGraphFromHash, encodeGraphToHash } from './utils/shareGraph';
 import { playReanimateSpark } from './utils/soundFx';
 import type {
   CanvasNode,
+  FleshAccent,
+  FleshLayout,
+  FleshMotion,
   NodeEdge,
   NodeType,
   RecipeId,
@@ -85,14 +89,20 @@ function createDefaultNode(type: NodeType, x: number, y: number): CanvasNode {
 }
 
 export default function App() {
-  const initial = clonePresetNodes('crypto-pulse');
+  const shared =
+    typeof window !== 'undefined' ? decodeGraphFromHash(window.location.hash) : null;
+  const fallbackPreset = clonePresetNodes('crypto-pulse');
+  const initialNodes = shared?.nodes ?? fallbackPreset.nodes;
+  const initialEdges = shared?.edges ?? fallbackPreset.edges;
+  const initialTheme: ThemeMode = shared?.themeMode ?? 'franken-lab';
+  const initialRecipe: RecipeId = shared?.activeRecipe ?? 'crypto-pulse';
 
-  const [themeMode, setThemeMode] = useState<ThemeMode>('franken-lab');
-  const [nodes, setNodes] = useState<CanvasNode[]>(initial.nodes);
-  const [edges, setEdges] = useState<NodeEdge[]>(initial.edges);
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(initial.nodes[0]?.id ?? null);
+  const [themeMode, setThemeMode] = useState<ThemeMode>(initialTheme);
+  const [nodes, setNodes] = useState<CanvasNode[]>(initialNodes);
+  const [edges, setEdges] = useState<NodeEdge[]>(initialEdges);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(initialNodes[0]?.id ?? null);
   const [linkingFromId, setLinkingFromId] = useState<string | null>(null);
-  const [activeRecipe, setActiveRecipe] = useState<RecipeId>('crypto-pulse');
+  const [activeRecipe, setActiveRecipe] = useState<RecipeId>(initialRecipe);
 
   const [synthesisMode, setSynthesisMode] = useState<SynthesisMode>('builtin');
   const [geminiAvailable, setGeminiAvailable] = useState<boolean>(false);
@@ -105,6 +115,7 @@ export default function App() {
   const [labGuideOpen, setLabGuideOpen] = useState<boolean>(false);
   const [mobilePane, setMobilePane] = useState<'canvas' | 'inspector' | 'preview'>('canvas');
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const [shareCopied, setShareCopied] = useState<boolean>(false);
   const [history, setHistory] = useState<Array<{ nodes: CanvasNode[]; edges: NodeEdge[] }>>([]);
 
   const pushHistory = (currNodes: CanvasNode[], currEdges: NodeEdge[]) => {
@@ -127,7 +138,7 @@ export default function App() {
   };
 
   const [bundle, setBundle] = useState<SynthesizedBundle>(() =>
-    synthesizeWorkflowBuiltin(initial.nodes, initial.edges, 'franken-lab')
+    synthesizeWorkflowBuiltin(initialNodes, initialEdges, initialTheme)
   );
 
   useEffect(() => {
@@ -347,6 +358,44 @@ export default function App() {
     setLinkingFromId(null);
   };
 
+  const handleMutateFlesh = () => {
+    pushHistory(nodes, edges);
+    const layouts: FleshLayout[] = ['split-instrument', 'bento-grid', 'terminal-console'];
+    const accents: FleshAccent[] = ['bio-emerald', 'spectral-violet', 'amber-volt', 'slate-minimal'];
+    const motions: FleshMotion[] = ['crisp', 'kinetic', 'static'];
+    const nextNodes = nodes.map((node) => {
+      if (node.type !== 'flesh') return node;
+      const nextLayout = layouts[(layouts.indexOf(node.data.layout) + 1) % layouts.length];
+      const nextAccent = accents[(accents.indexOf(node.data.accent) + 1) % accents.length];
+      const nextMotion = motions[(motions.indexOf(node.data.motion) + 1) % motions.length];
+      return {
+        ...node,
+        data: {
+          ...node.data,
+          layout: nextLayout,
+          accent: nextAccent,
+          motion: nextMotion,
+        },
+      };
+    });
+    setNodes(nextNodes);
+    void triggerPulseAndSynthesize(nextNodes, edges, 'builtin');
+  };
+
+  const handleShareGraph = async () => {
+    const hash = encodeGraphToHash({ nodes, edges, themeMode, activeRecipe });
+    window.history.replaceState(null, '', hash);
+    const fullUrl = window.location.href;
+    try {
+      await navigator.clipboard.writeText(fullUrl);
+      setShareCopied(true);
+      setTimeout(() => setShareCopied(false), 1800);
+    } catch {
+      setShareCopied(true);
+      setTimeout(() => setShareCopied(false), 1800);
+    }
+  };
+
   const handleThemeToggle = (nextTheme: ThemeMode) => {
     setThemeMode(nextTheme);
     if (bundle.engine === 'builtin') {
@@ -433,6 +482,29 @@ export default function App() {
           >
             <RotateCcw className="w-3 h-3" aria-hidden="true" />
             Reset
+          </button>
+          <button
+            type="button"
+            onClick={handleMutateFlesh}
+            title="Cycle Flesh skin layout, accent & motion and reanimate"
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-white/5 whitespace-nowrap shrink-0"
+          >
+            <Dices className="w-3 h-3 text-amber-500" aria-hidden="true" />
+            Mutate
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleShareGraph()}
+            title="Copy shareable workflow link"
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-white/5 whitespace-nowrap shrink-0"
+          >
+            {shareCopied ? (
+              <Check className="w-3 h-3 text-emerald-500" aria-hidden="true" />
+            ) : (
+              <Share2 className="w-3 h-3" aria-hidden="true" />
+            )}
+            <span>{shareCopied ? 'Link Copied' : 'Share'}</span>
           </button>
         </div>
 

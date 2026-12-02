@@ -223,14 +223,19 @@ export function FrankenCanvas({
                 />
                 {/* High-voltage surge on Stitch & Reanimate */}
                 {isReanimating && (
-                  <path
-                    d={pathD}
-                    fill="none"
-                    stroke="#34D399"
-                    strokeWidth="3.5"
-                    strokeLinecap="round"
-                    className="animate-nerve-surge"
-                  />
+                  <>
+                    <path
+                      d={pathD}
+                      fill="none"
+                      stroke="#34D399"
+                      strokeWidth="3.5"
+                      strokeLinecap="round"
+                      className="animate-nerve-surge"
+                    />
+                    <circle r="4" fill="#34D399">
+                      <animateMotion dur="0.55s" repeatCount="1" path={pathD} />
+                    </circle>
+                  </>
                 )}
               </g>
             );
@@ -274,6 +279,8 @@ export function FrankenCanvas({
           const Icon = meta.Icon;
           const isSelected = node.id === selectedNodeId;
           const isLinkingSource = node.id === linkingFromId;
+          const inCount = edges.filter((e) => e.to === node.id).length;
+          const outCount = edges.filter((e) => e.from === node.id).length;
 
           return (
             <div
@@ -285,6 +292,9 @@ export function FrankenCanvas({
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
                   onSelectNode(node.id);
+                } else if (e.key === 'Delete' || e.key === 'Backspace') {
+                  e.preventDefault();
+                  onDeleteNode(node.id);
                 }
               }}
               style={{
@@ -364,7 +374,9 @@ export function FrankenCanvas({
                 <span>
                   x:{node.x} · y:{node.y}
                 </span>
-                <span>{isSelected ? 'Selected' : 'Node'}</span>
+                <span className={inCount + outCount > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-500'}>
+                  {inCount + outCount > 0 ? `${inCount}in·${outCount}out` : 'unwired'}
+                </span>
               </div>
             </div>
           );

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { CheckCircle2, Copy, Check, Play, AlertCircle, X } from 'lucide-react';
 import type { CanvasNode, NodeEdge } from '../types/necrospec';
+import { generateKiroSpecMarkdown } from '../utils/shareGraph';
 
 interface SpecModalProps {
   open: boolean;
@@ -9,9 +10,9 @@ interface SpecModalProps {
   edges: NodeEdge[];
 }
 
-type KiroFileTab = 'spec' | 'steering' | 'hook';
+type KiroFileTab = 'spec' | 'steering' | 'hook' | 'live';
 
-const KIRO_FILES: Record<KiroFileTab, { path: string; label: string; content: string }> = {
+const KIRO_FILES: Record<Exclude<KiroFileTab, 'live'>, { path: string; label: string; content: string }> = {
   spec: {
     path: '.kiro/specs/necrospec-core.md',
     label: 'Spec',
@@ -79,7 +80,15 @@ export function SpecModal({ open, onClose, nodes, edges }: SpecModalProps) {
 
   if (!open) return null;
 
-  const currentFile = KIRO_FILES[activeTab];
+  const liveSpecContent = generateKiroSpecMarkdown(nodes, edges);
+  const currentFile =
+    activeTab === 'live'
+      ? {
+          path: '.kiro/specs/active-workflow.md (Generated Live)',
+          label: 'Live Spec',
+          content: liveSpecContent,
+        }
+      : KIRO_FILES[activeTab];
 
   const handleCopy = async () => {
     try {
@@ -91,12 +100,35 @@ export function SpecModal({ open, onClose, nodes, edges }: SpecModalProps) {
     }
   };
 
+  const hasCycleInGraph = () => {
+    const adj = new Map<string, string[]>();
+    for (const e of edges) {
+      if (!adj.has(e.from)) adj.set(e.from, []);
+      adj.get(e.from)!.push(e.to);
+    }
+    const state = new Map<string, 1 | 2>();
+    const visit = (id: string): boolean => {
+      state.set(id, 1);
+      for (const nxt of adj.get(id) ?? []) {
+        if (state.get(nxt) === 1) return true;
+        if (!state.has(nxt) && visit(nxt)) return true;
+      }
+      state.set(id, 2);
+      return false;
+    };
+    for (const n of nodes) {
+      if (!state.has(n.id) && visit(n.id)) return true;
+    }
+    return false;
+  };
+
   const runHookCheck = () => {
     const hasSpark = nodes.some((n) => n.type === 'spark' && n.data.goal.trim().length > 0);
     const spliceNode = nodes.find((n): n is Extract<CanvasNode, { type: 'splice' }> => n.type === 'splice');
     const hasFlesh = nodes.some((n) => n.type === 'flesh');
     const reanimateNode = nodes.find((n): n is Extract<CanvasNode, { type: 'reanimate' }> => n.type === 'reanimate');
     const connected = nodes.length <= 1 || edges.length >= nodes.length - 1;
+    const isAcyclic = !hasCycleInGraph();
 
     setDiagnostics([
       {
@@ -139,6 +171,14 @@ export function SpecModal({ open, onClose, nodes, edges }: SpecModalProps) {
           ? `${edges.length} nerve edge(s) link ${nodes.length} node(s) cleanly.`
           : 'Some nodes appear unlinked—use Auto-Wire to connect the spine.',
       },
+      {
+        id: 'dag',
+        passed: isAcyclic,
+        label: 'DAG Acyclicity Guarantee',
+        detail: isAcyclic
+          ? 'Directed graph is cycle-free and safe for topological synthesis.'
+          : 'Circular nerve loop detected—unlink a backward edge to restore DAG flow.',
+      },
     ]);
   };
 
@@ -174,19 +214,19 @@ export function SpecModal({ open, onClose, nodes, edges }: SpecModalProps) {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#181B28]">
-            {(Object.keys(KIRO_FILES) as KiroFileTab[]).map((tab) => (
+          <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#181B28]">
+            {(['spec', 'steering', 'hook', 'live'] as KiroFileTab[]).map((tab) => (
               <button
                 key={tab}
                 type="button"
                 onClick={() => setActiveTab(tab)}
-                className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+                className={`px-3 py-1 text-xs font-medium rounded-md whitespace-nowrap transition-colors ${
                   activeTab === tab
                     ? 'bg-white dark:bg-[#23283B] text-slate-900 dark:text-slate-50 shadow-xs'
                     : 'text-slate-600 dark:text-slate-400'
                 }`}
               >
-                {KIRO_FILES[tab].label}
+                {tab === 'live' ? 'Live Graph Spec' : KIRO_FILES[tab].label}
               </button>
             ))}
           </div>

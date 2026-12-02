@@ -167,21 +167,73 @@ interface ExtractedSpec {
   strictA11y: boolean;
 }
 
-function extractSpec(nodes: CanvasNode[]): ExtractedSpec {
-  const spark = nodes.find((n): n is Extract<CanvasNode, { type: 'spark' }> => n.type === 'spark');
-  const splice = nodes.find((n): n is Extract<CanvasNode, { type: 'splice' }> => n.type === 'splice');
-  const flesh = nodes.find((n): n is Extract<CanvasNode, { type: 'flesh' }> => n.type === 'flesh');
-  const reanimate = nodes.find((n): n is Extract<CanvasNode, { type: 'reanimate' }> => n.type === 'reanimate');
+function orderNodesByGraph(nodes: CanvasNode[], edges: NodeEdge[]): CanvasNode[] {
+  if (edges.length === 0) return nodes;
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  const inDegree = new Map<string, number>();
+  const adj = new Map<string, string[]>();
+  for (const n of nodes) {
+    inDegree.set(n.id, 0);
+    adj.set(n.id, []);
+  }
+  for (const e of edges) {
+    if (nodeMap.has(e.from) && nodeMap.has(e.to)) {
+      adj.get(e.from)!.push(e.to);
+      inDegree.set(e.to, (inDegree.get(e.to) ?? 0) + 1);
+    }
+  }
+  const queue = nodes.filter((n) => (inDegree.get(n.id) ?? 0) === 0).map((n) => n.id);
+  const ordered: CanvasNode[] = [];
+  const visited = new Set<string>();
+  while (queue.length > 0) {
+    const curr = queue.shift()!;
+    if (visited.has(curr)) continue;
+    visited.add(curr);
+    const node = nodeMap.get(curr);
+    if (node) ordered.push(node);
+    for (const next of adj.get(curr) ?? []) {
+      inDegree.set(next, (inDegree.get(next) ?? 0) - 1);
+      if ((inDegree.get(next) ?? 0) <= 0 && !visited.has(next)) {
+        queue.push(next);
+      }
+    }
+  }
+  for (const n of nodes) {
+    if (!visited.has(n.id)) ordered.push(n);
+  }
+  return ordered;
+}
 
-  const title = spark?.data.title?.trim() || 'Synthesized Micro-App';
+function extractSpec(nodes: CanvasNode[], edges: NodeEdge[] = []): ExtractedSpec {
+  const ordered = orderNodesByGraph(nodes, edges);
+  const sparks = ordered.filter((n): n is Extract<CanvasNode, { type: 'spark' }> => n.type === 'spark');
+  const splices = ordered.filter((n): n is Extract<CanvasNode, { type: 'splice' }> => n.type === 'splice');
+  const fleshes = ordered.filter((n): n is Extract<CanvasNode, { type: 'flesh' }> => n.type === 'flesh');
+  const reanimates = ordered.filter(
+    (n): n is Extract<CanvasNode, { type: 'reanimate' }> => n.type === 'reanimate'
+  );
+
+  const title =
+    sparks.length > 1
+      ? sparks
+          .map((s) => s.data.title?.trim())
+          .filter(Boolean)
+          .join(' × ') || 'Chimera Fusion Workbench'
+      : sparks[0]?.data.title?.trim() || 'Synthesized Micro-App';
+
   const goal =
-    spark?.data.goal?.trim() ||
-    'Interactive reactive widget synthesized from NecroSpec Studio workflow nodes.';
-  const rawRecipe = spark?.data.recipeId ?? 'custom';
+    sparks.length > 0
+      ? sparks
+          .map((s) => s.data.goal?.trim())
+          .filter(Boolean)
+          .join(' + ')
+      : 'Interactive reactive widget synthesized from NecroSpec Studio workflow nodes.';
+
+  const rawRecipe = sparks.length > 1 ? 'custom' : (sparks[0]?.data.recipeId ?? 'custom');
 
   // Detect recipe automatically if custom goal closely matches one or keep custom
   let recipeId: RecipeId | 'timer-pad' | 'note-pad' = rawRecipe;
-  if (rawRecipe === 'custom') {
+  if (rawRecipe === 'custom' && sparks.length <= 1) {
     const lower = `${title} ${goal}`.toLowerCase();
     if (lower.includes('crypto') || lower.includes('ticker') || lower.includes('price')) {
       recipeId = 'crypto-pulse';
@@ -198,16 +250,46 @@ function extractSpec(nodes: CanvasNode[]): ExtractedSpec {
     }
   }
 
+  // Merge all connected Splice state variables (deduplicated by key)
+  const mergedStateMap = new Map<string, StateVarDefinition>();
+  for (const sp of splices) {
+    for (const sv of sp.data.stateVars) {
+      if (sv.key.trim()) {
+        mergedStateMap.set(sv.key.trim(), sv);
+      }
+    }
+  }
+  const mergedStateVars =
+    mergedStateMap.size > 0
+      ? Array.from(mergedStateMap.values())
+      : [
+          { id: 'default-1', key: 'activeMode', type: 'string' as const, initialValue: 'nominal' },
+          { id: 'default-2', key: 'counter', type: 'number' as const, initialValue: '1' },
+        ];
+
+  const dataFlows = splices.map((s) => s.data.dataFlow);
+  const dataFlow: DataFlowMode = dataFlows.includes('persistent-storage')
+    ? 'persistent-storage'
+    : dataFlows.includes('simulated-stream')
+    ? 'simulated-stream'
+    : splices[0]?.data.dataFlow ?? 'reactive-local';
+
+  const interactiveRule =
+    splices
+      .map((s) => s.data.interactiveRule?.trim())
+      .filter(Boolean)
+      .join(' | ') || 'Update reactive state immediately on user input.';
+
+  const flesh = fleshes[fleshes.length - 1];
+  const reanimate = reanimates[reanimates.length - 1];
+
   return {
     title,
     goal,
     recipeId,
-    dataFlow: splice?.data.dataFlow ?? 'reactive-local',
-    stateVars: splice?.data.stateVars ?? [
-      { id: 'default-1', key: 'activeMode', type: 'string', initialValue: 'nominal' },
-      { id: 'default-2', key: 'counter', type: 'number', initialValue: '1' },
-    ],
-    interactiveRule: splice?.data.interactiveRule ?? 'Update reactive state immediately on user input.',
+    dataFlow,
+    stateVars: mergedStateVars,
+    interactiveRule,
     layout: flesh?.data.layout ?? 'split-instrument',
     accent: flesh?.data.accent ?? 'bio-emerald',
     motion: flesh?.data.motion ?? 'crisp',
@@ -1034,6 +1116,9 @@ function synthesizeCustomWorkbench(spec: ExtractedSpec, themeMode: ThemeMode): {
   const surface = buildThemeSurfaceClasses(themeMode, spec.showGridBackdrop);
   const componentName = toPascalCase(spec.title);
   const stateJson = JSON.stringify(spec.stateVars);
+  const storageKey = `necrospec_${spec.exportFileName.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+  const isStream = spec.dataFlow === 'simulated-stream';
+  const isPersist = spec.dataFlow === 'persistent-storage';
 
   const innerBody = `
     <header class="flex flex-wrap items-start justify-between gap-4 pb-4 border-b ${surface.isDark ? 'border-white/10' : 'border-slate-200'}">
@@ -1041,16 +1126,31 @@ function synthesizeCustomWorkbench(spec: ExtractedSpec, themeMode: ThemeMode): {
         <h1 class="text-xl font-bold tracking-tight">${escapeHtml(spec.title)}</h1>
         <p class="text-xs ${surface.mutedText} mt-1">${escapeHtml(spec.goal)}</p>
       </div>
-      <button id="pulse-action" type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg ${palette.btnClass}">
-        Execute Cycle
-      </button>
+      <div class="flex items-center gap-2">
+        ${
+          isStream
+            ? `<button id="stream-toggle" type="button" class="px-3 py-1.5 text-xs font-medium rounded-lg border ${surface.isDark ? 'border-white/15 hover:bg-white/5' : 'border-slate-300 hover:bg-slate-100'}">Pause Stream</button>`
+            : ''
+        }
+        ${
+          isPersist
+            ? `<button id="reset-storage" type="button" class="px-3 py-1.5 text-xs font-medium rounded-lg border ${surface.isDark ? 'border-white/15 hover:bg-white/5' : 'border-slate-300 hover:bg-slate-100'}">Reset State</button>`
+            : ''
+        }
+        <button id="pulse-action" type="button" class="px-3.5 py-1.5 text-xs font-semibold rounded-lg ${palette.btnClass}">
+          Execute Cycle
+        </button>
+      </div>
     </header>
 
     <div class="mt-4 grid grid-cols-1 md:grid-cols-12 gap-4">
       <div id="state-controls" class="md:col-span-7 flex flex-col gap-2.5"></div>
       <div class="md:col-span-5 rounded-lg ${surface.subtleSurface} p-4 flex flex-col justify-between gap-3">
         <div>
-          <div class="text-xs ${surface.mutedText}">Live State Snapshot</div>
+          <div class="flex items-center justify-between text-xs ${surface.mutedText}">
+            <span>Live State Snapshot</span>
+            <span class="mono">${escapeHtml(spec.dataFlow)}</span>
+          </div>
           <pre id="state-json" class="mt-2 text-xs mono overflow-x-auto ${palette.textAccentClass}"></pre>
         </div>
         <div class="pt-3 border-t ${surface.isDark ? 'border-white/10' : 'border-slate-200'} text-xs ${surface.mutedText}">
@@ -1062,17 +1162,39 @@ function synthesizeCustomWorkbench(spec: ExtractedSpec, themeMode: ThemeMode): {
 
   const inlineScript = `
     const defs = ${stateJson};
-    const state = {};
-    defs.forEach((d) => {
-      if (d.type === 'number') state[d.key] = Number(d.initialValue) || 0;
-      else if (d.type === 'boolean') state[d.key] = d.initialValue === 'true';
-      else state[d.key] = d.initialValue;
-    });
+    const STORAGE_KEY = ${JSON.stringify(storageKey)};
+    const IS_PERSIST = ${isPersist ? 'true' : 'false'};
+    const IS_STREAM = ${isStream ? 'true' : 'false'};
+
+    function buildInitialState() {
+      const base = {};
+      defs.forEach((d) => {
+        if (d.type === 'number') base[d.key] = Number(d.initialValue) || 0;
+        else if (d.type === 'boolean') base[d.key] = d.initialValue === 'true';
+        else base[d.key] = d.initialValue;
+      });
+      if (IS_PERSIST) {
+        try {
+          const saved = localStorage.getItem(STORAGE_KEY);
+          if (saved) return Object.assign(base, JSON.parse(saved));
+        } catch {}
+      }
+      return base;
+    }
+
+    let state = buildInitialState();
+    let streaming = IS_STREAM;
 
     const controlsEl = document.getElementById('state-controls');
     const jsonEl = document.getElementById('state-json');
 
+    function saveState() {
+      if (!IS_PERSIST) return;
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+    }
+
     function render() {
+      saveState();
       jsonEl.textContent = JSON.stringify(state, null, 2);
       controlsEl.innerHTML = '';
       defs.forEach((d) => {
@@ -1112,6 +1234,7 @@ function synthesizeCustomWorkbench(spec: ExtractedSpec, themeMode: ThemeMode): {
           input.className = 'px-2.5 py-1 text-xs mono rounded border ${surface.isDark ? 'bg-[#090A0F] border-white/15 text-slate-100' : 'bg-white border-slate-300 text-slate-900'}';
           input.oninput = (e) => {
             state[d.key] = e.target.value;
+            saveState();
             jsonEl.textContent = JSON.stringify(state, null, 2);
           };
           row.appendChild(input);
@@ -1121,21 +1244,49 @@ function synthesizeCustomWorkbench(spec: ExtractedSpec, themeMode: ThemeMode): {
       });
     }
 
-    document.getElementById('pulse-action').onclick = () => {
+    function executeCycle() {
       defs.forEach((d) => {
         if (d.type === 'number') state[d.key] = Number(state[d.key]) + 1;
         if (d.type === 'boolean') state[d.key] = !state[d.key];
       });
       render();
-    };
+    }
+
+    document.getElementById('pulse-action').onclick = executeCycle;
+
+    const resetBtn = document.getElementById('reset-storage');
+    if (resetBtn) {
+      resetBtn.onclick = () => {
+        try { localStorage.removeItem(STORAGE_KEY); } catch {}
+        state = buildInitialState();
+        render();
+      };
+    }
+
+    const streamBtn = document.getElementById('stream-toggle');
+    if (streamBtn) {
+      streamBtn.onclick = () => {
+        streaming = !streaming;
+        streamBtn.textContent = streaming ? 'Pause Stream' : 'Resume Stream';
+      };
+      setInterval(() => {
+        if (!streaming) return;
+        defs.forEach((d) => {
+          if (d.type === 'number') state[d.key] = Number(state[d.key]) + 1;
+        });
+        render();
+      }, 1800);
+    }
 
     render();
   `;
 
   const reactCode = `import { useState } from 'react';
 
+type StateValue = string | number | boolean;
+
 export function ${componentName}() {
-  const [state, setState] = useState<Record<string, string | number | boolean>>({
+  const [state, setState] = useState<Record<string, StateValue>>({
 ${spec.stateVars
   .map((v) => {
     const val =
@@ -1149,15 +1300,82 @@ ${spec.stateVars
   .join('\n')}
   });
 
+  const defs = ${JSON.stringify(
+    spec.stateVars.map((v) => ({ key: v.key, type: v.type })),
+    null,
+    2
+  )};
+
   return (
     <section className="max-w-3xl mx-auto rounded-xl border border-white/10 bg-[#11141E] p-6 text-slate-100">
-      <header className="pb-4 border-b border-white/10">
-        <h2 className="text-xl font-bold">${spec.title}</h2>
-        <p className="text-xs text-slate-400 mt-1">${spec.goal}</p>
+      <header className="flex items-start justify-between gap-4 pb-4 border-b border-white/10">
+        <div>
+          <h2 className="text-xl font-bold">${spec.title}</h2>
+          <p className="text-xs text-slate-400 mt-1">${spec.goal}</p>
+        </div>
+        <button
+          type="button"
+          onClick={() =>
+            setState((prev) => {
+              const next = { ...prev };
+              for (const d of defs) {
+                if (d.type === 'number') next[d.key] = Number(next[d.key]) + 1;
+                if (d.type === 'boolean') next[d.key] = !next[d.key];
+              }
+              return next;
+            })
+          }
+          className="px-3.5 py-1.5 text-xs font-semibold rounded-lg ${palette.btnClass}"
+        >
+          Execute Cycle
+        </button>
       </header>
-      <pre className="mt-4 rounded-lg bg-[#0B0D14] p-4 text-xs font-mono ${palette.textAccentClass}">
-        {JSON.stringify(state, null, 2)}
-      </pre>
+      <div className="mt-4 grid grid-cols-1 md:grid-cols-12 gap-4">
+        <div className="md:col-span-7 space-y-2.5">
+          {defs.map((d) => (
+            <div key={d.key} className="rounded-lg bg-[#0B0D14] border border-white/10 px-3.5 py-2.5 flex items-center justify-between gap-3">
+              <span className="text-xs font-mono font-semibold">{d.key}</span>
+              {d.type === 'boolean' ? (
+                <button
+                  type="button"
+                  onClick={() => setState((prev) => ({ ...prev, [d.key]: !prev[d.key] }))}
+                  className="px-3 py-1 text-xs font-semibold rounded-md ${palette.btnClass}"
+                >
+                  {String(state[d.key])}
+                </button>
+              ) : d.type === 'number' ? (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setState((prev) => ({ ...prev, [d.key]: Number(prev[d.key]) - 1 }))}
+                    className="px-2 py-0.5 rounded border border-white/15 text-xs font-mono"
+                  >
+                    -
+                  </button>
+                  <span className="text-sm font-mono tabular-nums">{String(state[d.key])}</span>
+                  <button
+                    type="button"
+                    onClick={() => setState((prev) => ({ ...prev, [d.key]: Number(prev[d.key]) + 1 }))}
+                    className="px-2 py-0.5 rounded border border-white/15 text-xs font-mono"
+                  >
+                    +
+                  </button>
+                </div>
+              ) : (
+                <input
+                  type="text"
+                  value={String(state[d.key])}
+                  onChange={(e) => setState((prev) => ({ ...prev, [d.key]: e.target.value }))}
+                  className="px-2.5 py-1 text-xs font-mono rounded border border-white/15 bg-[#090A0F]"
+                />
+              )}
+            </div>
+          ))}
+        </div>
+        <pre className="md:col-span-5 rounded-lg bg-[#0B0D14] border border-white/10 p-4 text-xs font-mono ${palette.textAccentClass}">
+          {JSON.stringify(state, null, 2)}
+        </pre>
+      </div>
     </section>
   );
 }
@@ -1600,7 +1818,7 @@ export function synthesizeWorkflowBuiltin(
   edges: NodeEdge[],
   themeMode: ThemeMode
 ): SynthesizedBundle {
-  const spec = extractSpec(nodes);
+  const spec = extractSpec(nodes, edges);
   const summary = buildArchitectureSummary(nodes, edges);
 
   let artifacts: { html: string; reactCode: string };
@@ -1629,8 +1847,8 @@ export function synthesizeWorkflowBuiltin(
     engine: 'builtin',
     summary,
     highlights: [
-      `Spark intent "${spec.title}" bound to ${spec.stateVars.length} reactive state field(s).`,
-      `Splice data flow configured as ${spec.dataFlow} with live interactive handlers.`,
+      `Spark intent "${spec.title}" bound to ${spec.stateVars.length} merged state field(s).`,
+      `Splice data flow configured as ${spec.dataFlow} across ${edges.length} nerve connection(s).`,
       `Flesh skin applied ${ACCENT_PALETTES[spec.accent].name} palette onto ${spec.layout} structure.`,
     ],
   };
